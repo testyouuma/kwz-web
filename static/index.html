@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KWZ → MP4 変換</title>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{--paper:#fdf9ee;--card:#fff;--ink:#40382e;--muted:#8c8172;--red:#e8402e;--red-d:#c22f20;--line:#e7ddc7;--ok:#2fa85a;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);background-image:linear-gradient(var(--line) 1px,transparent 1px);background-size:100% 30px;
+    color:var(--ink);font-family:"M PLUS Rounded 1c",system-ui,Meiryo,sans-serif;line-height:1.5;}
+  .wrap{max-width:820px;margin:0 auto;padding:16px;}
+  header{background:var(--red);color:#fff;border-radius:14px;padding:12px 18px;box-shadow:0 3px 0 var(--red-d);display:flex;justify-content:space-between;align-items:center;}
+  header h1{margin:0;font-size:1.2rem;font-weight:800;}
+  header .s{font-size:.8rem;opacity:.9;}
+  button{font:inherit;font-weight:700;color:var(--ink);background:#fff;border:2px solid var(--line);border-radius:12px;padding:10px 16px;cursor:pointer;box-shadow:0 2px 0 var(--line);transition:.1s;}
+  button:hover:not(:disabled){border-color:var(--red);box-shadow:0 2px 0 var(--red);}
+  button:active:not(:disabled){transform:translateY(2px);box-shadow:none;}
+  button:disabled{opacity:.5;cursor:default;box-shadow:none;}
+  .accent{background:var(--red);color:#fff;border-color:var(--red-d);box-shadow:0 3px 0 var(--red-d);font-size:1.05rem;}
+
+  .drop{margin-top:14px;border:3px dashed var(--line);border-radius:16px;background:var(--card);padding:28px;text-align:center;color:var(--muted);font-weight:700;cursor:pointer;}
+  .drop.hot{border-color:var(--red);color:var(--red);background:#fff6f4;}
+  .controls{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap;}
+  .seg{display:flex;border:2px solid var(--line);border-radius:12px;overflow:hidden;}
+  .seg button{border:0;border-radius:0;box-shadow:none;background:#fff;}
+  .seg button.on{background:var(--red);color:#fff;}
+
+  .list{display:grid;gap:10px;margin-top:14px;}
+  .item{display:flex;gap:12px;align-items:center;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:10px;}
+  .item img{width:96px;height:72px;object-fit:contain;background:#000;border-radius:8px;border:2px solid var(--ink);}
+  .item .mid{flex:1;min-width:0;}
+  .item .fn{font-size:.78rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .item .row{display:flex;gap:6px;align-items:center;margin-top:4px;}
+  .item .row label{font-size:.85rem;font-weight:700;}
+  .item input{flex:1;font:inherit;font-weight:700;padding:7px 10px;border:2px solid var(--line);border-radius:10px;}
+  .item .st{min-width:120px;text-align:right;font-size:.85rem;font-weight:800;}
+  .item .x{border:0;background:none;box-shadow:none;color:var(--red);font-weight:800;padding:4px 8px;}
+  .bar{height:8px;background:#eee6d6;border-radius:6px;overflow:hidden;margin-top:6px;}
+  .bar>i{display:block;height:100%;width:0;background:var(--red);transition:width .2s;}
+  .dl{color:var(--ok);font-weight:800;text-decoration:none;}
+  footer{margin-top:20px;text-align:center;color:var(--muted);font-size:.8rem;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>🐸 KWZ → MP4 変換</h1><span class="s">ローカルサーバー</span></header>
+
+  <div class="drop" id="drop">ここに <b>.kwz</b> をドラッグ＆ドロップ<br><span style="font-size:.85rem">またはクリックして選択（複数可）</span></div>
+  <input type="file" id="file" accept=".kwz" multiple hidden>
+
+  <div class="controls">
+    <span style="font-weight:800">出力サイズ</span>
+    <div class="seg" id="seg">
+      <button data-v="4:3" class="on">4:3 (1280×960)</button>
+      <button data-v="16:9">16:9 (1280×720)</button>
+    </div>
+    <button class="accent" id="go" style="margin-left:auto" disabled>▶ すべて変換</button>
+  </div>
+
+  <div class="list" id="list"></div>
+  <footer>変換はこのPC内で完結します（アップロードされません）</footer>
+</div>
+
+<script>
+let items = [];      // {id, filename, stem, thumb, el, input, st, bar}
+let aspect = "4:3";
+
+const $ = s => document.querySelector(s);
+const drop = $("#drop"), fileInput = $("#file"), listEl = $("#list"), goBtn = $("#go");
+
+$("#seg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if(!b) return;
+  aspect = b.dataset.v;
+  [...e.currentTarget.children].forEach(x => x.classList.toggle("on", x===b));
+});
+
+drop.addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => addFiles(fileInput.files));
+["dragover","dragenter"].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.add("hot");}));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.remove("hot");}));
+drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+
+async function addFiles(fl){
+  const kwz = [...fl].filter(f => f.name.toLowerCase().endsWith(".kwz"));
+  if(!kwz.length) return;
+  const fd = new FormData();
+  kwz.forEach(f => fd.append("files", f));
+  drop.textContent = "読み込み中…";
+  const res = await fetch("/api/upload", {method:"POST", body:fd}).then(r=>r.json());
+  drop.innerHTML = "ここに <b>.kwz</b> をドラッグ＆ドロップ<br><span style='font-size:.85rem'>またはクリックして選択（複数可）</span>";
+  res.forEach(addItem);
+  goBtn.disabled = items.length === 0;
+}
+
+function addItem(d){
+  const el = document.createElement("div"); el.className = "item";
+  el.innerHTML = `
+    <img src="${d.thumb||''}" alt="">
+    <div class="mid">
+      <div class="fn">${esc(d.filename)}</div>
+      <div class="row"><label>出力名</label><input value="${esc(d.stem)}"></div>
+      <div class="bar"><i></i></div>
+    </div>
+    <div class="st">待機</div>
+    <button class="x" title="削除">✕</button>`;
+  const it = {...d, el, input: el.querySelector("input"), st: el.querySelector(".st"), bar: el.querySelector(".bar>i")};
+  el.querySelector(".x").onclick = () => { items = items.filter(x=>x!==it); el.remove(); goBtn.disabled = items.length===0; };
+  items.push(it); listEl.appendChild(el);
+}
+
+function esc(s){return (s||"").replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+goBtn.addEventListener("click", async () => {
+  goBtn.disabled = true;
+  for(const it of items){
+    if(it.done) continue;
+    await convertOne(it);
+  }
+  goBtn.disabled = false;
+});
+
+async function convertOne(it){
+  it.st.textContent = "変換中…";
+  const r = await fetch("/api/convert", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({id: it.id, name: it.input.value, stem: it.stem, aspect})}).then(r=>r.json());
+  if(r.error){ it.st.textContent = "✕ " + r.error; return; }
+  await new Promise(resolve => {
+    const poll = setInterval(async () => {
+      const s = await fetch("/api/status/" + r.job_id).then(x=>x.json());
+      it.bar.style.width = (s.pct||0) + "%";
+      if(s.state === "done"){
+        clearInterval(poll); it.done = true;
+        it.st.innerHTML = `<a class="dl" href="${s.url}">⬇ 保存</a>`;
+        const a = document.createElement("a"); a.href = s.url; a.download = ""; a.click();
+        resolve();
+      } else if(s.state === "error"){
+        clearInterval(poll); it.st.textContent = "✕ 失敗"; resolve();
+      } else {
+        it.st.textContent = (s.pct||0) + "%";
+      }
+    }, 300);
+  });
+}
+</script>
+</body>
+</html>

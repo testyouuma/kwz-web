@@ -1,0 +1,4 @@
+flask
+numpy
+pillow
+imageio-ffmpeg
